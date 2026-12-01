@@ -5,7 +5,7 @@ keeps the install to a single wheel with nothing to resolve.
 """
 import json, sys
 from .search import search
-from .store import connect, record_use
+from .store import connect
 
 TOOLS = [
     {"name": "find_file",
@@ -17,7 +17,9 @@ TOOLS = [
                      "required": ["question"]}},
     {"name": "record_use",
      "description": "Record what a file was used for, right after using it. "
-                    "Call this whenever you make, print, publish or send a file.",
+                    "Call this whenever you make, print, publish or send a file. "
+                    "A file that is not catalogued yet is added on its own; never "
+                    "index a folder just to log a file.",
      "inputSchema": {"type": "object",
                      "properties": {"path": {"type": "string"},
                                     "note": {"type": "string"}},
@@ -60,12 +62,15 @@ def _call(name, args):
             out.append(line)
         return "\n".join(out)
     if name == "record_use":
-        ok = record_use(connect(), args.get("path", ""), args.get("note", ""))
-        return "Recorded." if ok else "That path is not in the catalog."
+        from .index import log_use
+        digest, added = log_use(args.get("path", ""), args.get("note", ""))
+        if not digest:
+            return "No such file, and that path is not in the catalog."
+        return "Catalogued and recorded." if added else "Recorded."
     if name == "index_folders":
         import os
         from . import ocr as _ocr
-        from .index import build
+        from .index import build, WouldShrink
         if not _ocr.available():
             return ("The text reader is missing, so indexing would catalogue names "
                     "without reading anything. This happens when whatsit is installed "
@@ -73,8 +78,14 @@ def _call(name, args):
                     "package instead, or to clone the repo and run ./build_helper.sh once.")
         folders = args.get("folders") or ["~/Desktop", "~/Downloads"]
         lines = []
-        things, kept = build([os.path.expanduser(f) for f in folders],
-                             say=lines.append)
+        try:
+            things, kept = build([os.path.expanduser(f) for f in folders],
+                                 say=lines.append)
+        except WouldShrink as exc:
+            return (f"{exc}\nTo log one new file, call record_use: it catalogs the "
+                    "file on its own. To refresh, pass every folder the catalog already "
+                    "covers. Only the user can rebuild from fewer folders, by running "
+                    "`whatsit index --replace` in a terminal.")
         noun = "thing" if things == 1 else "things"
         return (f"{things:,} {noun} catalogued from {', '.join(folders)}."
                 + (f" {kept} use-notes kept." if kept else "")

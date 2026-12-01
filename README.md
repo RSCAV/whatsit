@@ -89,6 +89,10 @@ That last line is the point. It was not written by hand.
 Four tools come across: `find_file`, `record_use`, `index_folders` and `catalog_stats`.
 The one that matters is `record_use`. Tell your agent to call it whenever it makes,
 prints, publishes or sends a file, and the catalog writes itself while you work.
+A file that is not in the catalog yet is added on its own, so there is never a
+reason to index a folder just to log one file. `whatsit index` refuses to rebuild
+from fewer folders than the catalog already covers, and names what it would drop;
+pass `--replace` when that is what you want.
 
 ## How it works
 
