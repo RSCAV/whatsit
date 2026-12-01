@@ -5,7 +5,7 @@ keeps the install to a single wheel with nothing to resolve.
 """
 import json, sys
 from .search import search
-from .store import connect, record_use
+from .store import connect
 
 TOOLS = [
     {"name": "find_file",
@@ -17,7 +17,9 @@ TOOLS = [
                      "required": ["question"]}},
     {"name": "record_use",
      "description": "Record what a file was used for, right after using it. "
-                    "Call this whenever you make, print, publish or send a file.",
+                    "Call this whenever you make, print, publish or send a file. "
+                    "A file that is not catalogued yet is added on its own; never "
+                    "index a folder just to log a file.",
      "inputSchema": {"type": "object",
                      "properties": {"path": {"type": "string"},
                                     "note": {"type": "string"}},
@@ -60,8 +62,11 @@ def _call(name, args):
             out.append(line)
         return "\n".join(out)
     if name == "record_use":
-        ok = record_use(connect(), args.get("path", ""), args.get("note", ""))
-        return "Recorded." if ok else "That path is not in the catalog."
+        from .index import log_use
+        digest, added = log_use(args.get("path", ""), args.get("note", ""))
+        if not digest:
+            return "No such file, and that path is not in the catalog."
+        return "Catalogued and recorded." if added else "Recorded."
     if name == "index_folders":
         import os
         from . import ocr as _ocr

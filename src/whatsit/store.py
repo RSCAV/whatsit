@@ -31,7 +31,10 @@ def record_use(db, target, note):
     ).fetchone()
     if not row:
         return None
+    return note_hash(db, row[0], note)
+
+def note_hash(db, digest, note):
     db.execute("INSERT INTO used VALUES(?,?,?)",
-               (row[0], note, datetime.date.today().isoformat()))
+               (digest, note, datetime.date.today().isoformat()))
     db.commit()
-    return row[0]
+    return digest

@@ -2,7 +2,7 @@ import argparse, os, sys
 from pathlib import Path
 from . import index
 from .search import search
-from .store import connect, record_use
+from .store import connect
 
 HOME = str(Path.home())
 
@@ -57,7 +57,8 @@ def main(argv=None):
     s.add_argument("roots", nargs="*", default=["~/Desktop", "~/Downloads"])
     s.add_argument("--langs", default="es-ES,en-US")
 
-    u = sub.add_parser("used", help="record what a file was used for")
+    u = sub.add_parser("used", help="record what a file was used for, "
+                                    "cataloguing it first if it is new")
     u.add_argument("path")
     u.add_argument("note", nargs="+")
 
@@ -77,10 +78,11 @@ def main(argv=None):
         return 0
     if args.cmd == "used":
         note = " ".join(args.note)
-        if record_use(connect(), args.path, note):
-            print(f"recorded: {note}")
+        digest, added = index.log_use(args.path, note)
+        if digest:
+            print(("catalogued and recorded: " if added else "recorded: ") + note)
             return 0
-        print(f"not in the catalog: {args.path}")
+        print(f"no such file, and not in the catalog: {args.path}")
         return 1
     if args.cmd == "mcp":
         from .server import serve
