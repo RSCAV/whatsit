@@ -70,7 +70,7 @@ def _call(name, args):
     if name == "index_folders":
         import os
         from . import ocr as _ocr
-        from .index import build
+        from .index import build, WouldShrink
         if not _ocr.available():
             return ("The text reader is missing, so indexing would catalogue names "
                     "without reading anything. This happens when whatsit is installed "
@@ -78,8 +78,14 @@ def _call(name, args):
                     "package instead, or to clone the repo and run ./build_helper.sh once.")
         folders = args.get("folders") or ["~/Desktop", "~/Downloads"]
         lines = []
-        things, kept = build([os.path.expanduser(f) for f in folders],
-                             say=lines.append)
+        try:
+            things, kept = build([os.path.expanduser(f) for f in folders],
+                                 say=lines.append)
+        except WouldShrink as exc:
+            return (f"{exc}\nTo log one new file, call record_use: it catalogs the "
+                    "file on its own. To refresh, pass every folder the catalog already "
+                    "covers. Only the user can rebuild from fewer folders, by running "
+                    "`whatsit index --replace` in a terminal.")
         noun = "thing" if things == 1 else "things"
         return (f"{things:,} {noun} catalogued from {', '.join(folders)}."
                 + (f" {kept} use-notes kept." if kept else "")

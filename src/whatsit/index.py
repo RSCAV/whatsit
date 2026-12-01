@@ -63,6 +63,18 @@ def _project(path):
         return re.sub(r"[^a-z0-9]+", "-", low).strip("-")[:40]
     return ""
 
+class WouldShrink(Exception):
+    """A rebuild from these roots would drop things that are still on disk."""
+
+    def __init__(self, lost, total):
+        self.lost, self.total = lost, total
+        shown = "\n".join(f"    {p.replace(HOME, '~')}" for p in lost[:5])
+        more = f"\n    …and {len(lost) - 5:,} more" if len(lost) > 5 else ""
+        super().__init__(
+            f"Not indexed: this would drop {len(lost):,} of the {total:,} things in "
+            f"the catalog, files still on disk outside the folders given:\n{shown}{more}")
+
+
 def _rows(things, read, labelled):
     rows, fts, pathrows = [], [], []
     for digest, thing in things.items():
@@ -82,6 +94,26 @@ def _insert(db, rows, fts, pathrows):
     db.executemany("INSERT INTO things VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
     db.executemany("INSERT INTO paths VALUES(?,?)", pathrows)
     db.executemany("INSERT INTO fts VALUES(?,?,?,?)", fts)
+
+
+def would_drop(db, things, scanned):
+    """One surviving path for each catalogued thing a rebuild would lose.
+
+    Files deleted from disk since the last index do not count: losing those is
+    the point of a rebuild. Neither does a file whose bytes changed, because its
+    path is in the new scan.
+    """
+    scanned = set(scanned)
+    stale = {}
+    for digest, path in db.execute("SELECT hash, path FROM paths"):
+        if digest not in things:
+            stale.setdefault(digest, []).append(path)
+    lost = []
+    for paths in stale.values():
+        alive = [p for p in paths if p not in scanned and os.path.exists(p)]
+        if alive:
+            lost.append(alive[0])
+    return sorted(lost)
 
 
 def add_file(path, db, langs="es-ES,en-US"):
@@ -125,7 +157,7 @@ def log_use(target, note, db=None):
     return record_use(db, target, note), False
 
 
-def build(roots, langs="es-ES,en-US", say=print):
+def build(roots, langs="es-ES,en-US", say=print, replace=False):
     say("scanning…")
     files = list(walk(roots))
     say(f"  {len(files):,} files")
@@ -142,6 +174,13 @@ def build(roots, langs="es-ES,en-US", say=print):
             thing["paths"].append(path)
     reps = [t["paths"][0] for t in things.values()]
     say(f"  {len(things):,} things, {len(files) - len(things):,} duplicate copies folded in")
+
+    db = connect()
+    if not replace:
+        lost = would_drop(db, things, files)
+        if lost:
+            raise WouldShrink(
+                lost, db.execute("SELECT COUNT(*) FROM things").fetchone()[0])
 
     if not ocr.available():
         say("\n  The text reader is missing, so nothing will be read.")
@@ -167,7 +206,6 @@ def build(roots, langs="es-ES,en-US", say=print):
     labelled = scenes.for_paths(reps, scenes.vocabulary())
     say(f"  {len(labelled):,} already labelled by macOS")
 
-    db = connect()
     keep = db.execute("SELECT hash, note, at FROM used").fetchall()
     db.executescript("DELETE FROM things; DELETE FROM paths; DELETE FROM fts;")
     _insert(db, *_rows(things, read, labelled))

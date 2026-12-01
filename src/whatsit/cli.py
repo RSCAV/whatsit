@@ -56,6 +56,8 @@ def main(argv=None):
     s = sub.add_parser("index", help="scan folders and build the catalog")
     s.add_argument("roots", nargs="*", default=["~/Desktop", "~/Downloads"])
     s.add_argument("--langs", default="es-ES,en-US")
+    s.add_argument("--replace", action="store_true",
+                   help="allow dropping catalogued files that sit outside these folders")
 
     u = sub.add_parser("used", help="record what a file was used for, "
                                     "cataloguing it first if it is new")
@@ -70,8 +72,15 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     if args.cmd == "index":
-        things, kept = index.build([os.path.expanduser(r) for r in args.roots],
-                                   langs=args.langs)
+        try:
+            things, kept = index.build([os.path.expanduser(r) for r in args.roots],
+                                       langs=args.langs, replace=args.replace)
+        except index.WouldShrink as exc:
+            print(f"\n{exc}\n"
+                  "To log one new file, `whatsit used <path> <note>` catalogs it on its "
+                  "own.\nTo refresh, pass every folder the catalog already covers.\n"
+                  "To rebuild from only these folders anyway, add --replace.")
+            return 4
         noun = "thing" if things == 1 else "things"
         print(f"\n{things:,} {noun} catalogued."
               + (f" {kept} use-notes kept." if kept else ""))
